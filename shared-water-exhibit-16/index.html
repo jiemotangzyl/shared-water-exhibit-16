@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>共饮一瓢水</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#dce8e1;color:#173832;font:16px/1.65 "Microsoft YaHei",sans-serif}header,main{max-width:1440px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;padding:20px 5%;gap:12px}small{letter-spacing:.12em}button,input,textarea{font:inherit}button{cursor:pointer;border:1px solid currentColor;background:transparent;color:inherit;padding:9px 16px;border-radius:30px}button[aria-pressed=true],.primary{background:#133f37;color:#fff;border-color:#133f37}main{padding:0 5% 40px}.scene{position:relative;isolation:isolate;overflow:hidden;min-height:530px;border-radius:24px;background:#11453e;color:#effbf5;display:grid;grid-template-columns:1.15fr 1fr;align-items:center;padding:5% 6%;gap:7%}canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.intro{pointer-events:none}.intro h1{font:normal clamp(46px,7.4vw,118px)/1.12 "Songti SC",SimSun,serif;letter-spacing:-.05em;margin:20px 0}.intro p{max-width:23em;color:#d4f0e6}.panel{background:#f4f8f1;color:#183b33;border-radius:22px;padding:clamp(18px,3vw,35px);box-shadow:0 20px 70px #001a1640}h2{font:normal 30px/1.2 SimSun,serif;margin:0 0 12px}label{display:block;margin:10px 0 4px}input,textarea{width:100%;color:inherit;border:1px solid #a1b8ad;border-radius:10px;padding:8px 10px;background:#ffffff99}textarea{resize:vertical}p{margin:10px 0 14px}.row{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-top:14px}.status{font-size:14px;margin-bottom:0}.night{background:#061c29;color:#dff5f9}.night .scene{display:grid;grid-template-columns:1fr;min-height:75vh;text-align:center;background:#041522}.night .intro h1{font-size:clamp(32px,5vw,62px)}.night .intro p{margin:auto}.night .stage{align-self:start;min-height:8em}.night blockquote{font:normal clamp(24px,4vw,48px)/1.4 Georgia,SimSun,serif;margin:0;overflow-wrap:anywhere}.night .row{justify-content:center}details{padding:20px 0;border-bottom:1px solid #829c9180}summary{cursor:pointer}.entry{padding:12px 0;border-bottom:1px solid #829c9180;overflow-wrap:anywhere}audio{width:100%;max-width:320px;margin-top:8px}[hidden]{display:none!important}@media(max-width:780px){.scene{grid-template-columns:1fr;padding:7%;gap:22px}header{flex-wrap:wrap}.intro h1{margin:13px 0}header nav button{padding:6px 10px}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+<header><small>镜湖 · 波纹平台 · 第 16 件展品</small><nav aria-label="展览模式"><button id="day" aria-pressed="true">白昼 · 寻水之源</button> <button id="night" aria-pressed="false">夜晚 · 万语同流</button></nav></header>
+<main><section class="scene"><canvas aria-hidden="true"></canvas><div class="intro"><small id="mode">白昼 · 寻水之源</small><h1>共饮一瓢水</h1><p id="guide">用你熟悉的语言留下一句与水有关的话。夜幕降临后，审核通过的原文与译文将在镜湖化作涟漪。</p></div>
+<form class="panel" id="form"><h2>留下一滴水</h2><label for="lang">使用的语言</label><input id="lang" required maxlength="30" placeholder="例如 中文、English、Ελληνικά"><label for="original">与水有关的一句话</label><textarea id="original" maxlength="240" rows="2" placeholder="写下一句话，也可以录制语音"></textarea><label for="translation">中文译文（可由策展人员补充）</label><input id="translation" maxlength="240"><div class="row"><button type="button" id="record">录制语音</button><button class="primary">投下一滴</button></div><audio id="capture" controls hidden></audio><p class="status" role="status" id="status">演示版 · 投稿与审核记录保存在当前浏览器。</p></form>
+<div class="stage" id="stage" hidden><small id="language"></small><blockquote id="quote"></blockquote><p id="translated"></p><div class="row"><button id="next">下一道涟漪</button><button id="play" aria-pressed="true">暂停轮播</button><button id="sound" aria-pressed="false">开启声音</button><button id="full">全屏</button></div></div></section>
+<details><summary>策展审核台 · 本机演示</summary><div id="queue"></div></details></main>
+<script>
+const get=id=>document.getElementById(id);
+const key='shared-water-v1';
+let entries=[];
+try{entries=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
+const samples=[
+ {lang:'中文 · 示范',original:'水面记得每一次相遇。',translation:''},
+ {lang:'English · 示范',original:'Every river carries a memory of rain.',translation:'每条河流都携带着雨的记忆。'},
+ {lang:'Ελληνικά · 示范',original:'Το νερό ενώνει τις ακτές.',translation:'水连接两岸。'}
+];
+let index=-1,night=false,playing=true,audible=false,timer,clip='',recorder,context,voice;
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),ripples=[];
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+function drop(x=.5,y=.69){ripples.push({x,y,t:performance.now()});if(ripples.length>12)ripples.shift()}
+function paint(t){
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,2);
+ if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
+ ctx.setTransform(d,0,0,d,0,0);
+ const sky=ctx.createLinearGradient(0,0,w*.3,h);
+ sky.addColorStop(0,night?'#040e1c':'#052b30');sky.addColorStop(.6,night?'#102b41':'#146055');sky.addColorStop(1,night?'#041822':'#092e37');
+ ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
+ const glow=ctx.createRadialGradient(w*.27,h*.67,0,w*.27,h*.67,w*.55);
+ glow.addColorStop(0,night?'#72c9f344':'#a6e2af44');glow.addColorStop(1,'#71fbd000');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+ for(let i=0;i<185;i++){
+  const y=h*(.46+(i/185)**1.6*.55),x=((i*137.51)%497)/497*w;
+  ctx.fillStyle=night?'#a1e9ff17':'#b4ffdb22';
+  ctx.fillRect(x,y,3+(i*13%22),1);
+ }
+ for(const r of ripples){
+  const age=(t-r.t)/1000;
+  for(let i=0;i<8;i++){
+   const radius=motion.matches?15+i*22:age*(28+i*3.5)-i*9;
+   if(radius<=0||age>6)continue;
+   ctx.beginPath();ctx.ellipse(r.x*w,r.y*h,radius*1.8,radius*.45,0,0,Math.PI*2);
+   ctx.strokeStyle=night?'#9ceaff':'#aceac8';ctx.globalAlpha=Math.max(0,(1-age/6)*(.7-i*.058));ctx.stroke();
+  }
+ }
+ ctx.globalAlpha=1;requestAnimationFrame(paint);
+}
+requestAnimationFrame(paint);drop(.28,.72);setInterval(()=>{if(!motion.matches&&!night)drop(.29,.72)},4600);
+function save(candidate){try{localStorage.setItem(key,JSON.stringify(candidate));entries=candidate;return true}catch{alert('浏览器存储空间不足或不可用。请缩短录音后重试。');return false}}
+function audio(src){const player=document.createElement('audio');player.controls=true;player.src=src;return player}
+function renderQueue(){
+ const queue=get('queue');queue.replaceChildren();
+ if(!entries.length)queue.textContent='暂无观众投稿。';
+ for(const item of entries){
+  const card=document.createElement('div');card.className='entry';
+  const p=document.createElement('p');p.textContent=item.lang+' · '+(item.approved?'已通过':'待审核')+' — '+(item.original||'语音投稿');card.append(p);
+  if(item.clip)card.append(audio(item.clip));
+  const original=document.createElement('input');original.placeholder='原文（语音可在此补录转写）';original.setAttribute('aria-label','原文');original.maxLength=240;original.value=item.original;
+  const translation=document.createElement('input');translation.placeholder='中文译文（中文原文可留空）';translation.setAttribute('aria-label','中文译文');translation.maxLength=240;translation.value=item.translation;
+  const approve=document.createElement('button');approve.textContent=item.approved?'保存审核内容':'审核通过';
+  approve.onclick=()=>{const o=original.value.trim(),tr=translation.value.trim();if(!o||(!/^(中文|汉语|普通话|粤语|chinese|mandarin|cantonese)$/i.test(item.lang)&&!tr)){alert('请补充原文与中文译文。');return}if(save(entries.map(x=>x.id===item.id?{...x,original:o,translation:tr,approved:true}:x))){renderQueue();if(night)show(0)}};
+  const reject=document.createElement('button');reject.textContent=item.approved?'撤回展示':'删除投稿';
+  reject.onclick=()=>{if(!item.approved&&!confirm('删除这条投稿？'))return;if(save(item.approved?entries.map(x=>x.id===item.id?{...x,approved:false}:x):entries.filter(x=>x.id!==item.id))){renderQueue();if(night)show(0)}};
+  card.append(original,translation,approve,reject);queue.append(card);
+ }
+}
+get('record').onclick=async()=>{
+ if(recorder?.state==='recording'){recorder.stop();return}
+ if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){get('status').textContent='当前浏览器无法录音。你可以用文字投稿。';return}
+ let stream;
+ get('record').disabled=true;
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:true});recorder=new MediaRecorder(stream);
+  const chunks=[];let limit;
+  recorder.ondataavailable=e=>chunks.push(e.data);
+  recorder.onstop=()=>{clearTimeout(limit);stream.getTracks().forEach(t=>t.stop());get('record').textContent='重新录制';const reader=new FileReader();reader.onload=()=>{clip=reader.result;get('capture').src=clip;get('capture').hidden=false;get('status').textContent='录音已就绪。请投下一滴。'};reader.readAsDataURL(new Blob(chunks,{type:recorder.mimeType}))};
+  recorder.start();limit=setTimeout(()=>{if(recorder.state==='recording')recorder.stop()},15000);get('record').textContent='停止录制';
+ }catch{stream?.getTracks().forEach(t=>t.stop());get('status').textContent='无法使用麦克风。你可以用文字投稿。'}finally{get('record').disabled=false}
+};
+get('form').onsubmit=e=>{
+ e.preventDefault();const original=get('original').value.trim(),lang=get('lang').value.trim();
+ if(recorder?.state==='recording'||(!original&&!clip)||!lang){get('status').textContent='请填写语言并写下一句话，或完成语音录制。';return}
+ if(!save([...entries,{id:Date.now().toString(36)+Math.random().toString(36).slice(2),lang,original,translation:get('translation').value.trim(),clip,approved:false}]))return;
+ e.target.reset();get('capture').hidden=true;get('capture').removeAttribute('src');get('record').textContent='录制语音';clip='';get('status').textContent='已收录，等待策展审核。';drop(.27,.72);renderQueue();
+};
+function show(step=1){
+ const approved=entries.filter(x=>x.approved);const list=approved.length?approved:samples;
+ index=step===0?0:(index+1)%list.length;
+ const item=list[index];get('language').textContent=item.lang;get('quote').textContent=item.original;get('translated').textContent=item.translation;
+ drop(.5,.64);voice?.pause();
+ if(audible){
+  if(item.clip){voice=new Audio(item.clip);voice.play().catch(()=>{})}
+  else if(context){const osc=context.createOscillator(),gain=context.createGain(),now=context.currentTime;osc.frequency.setValueAtTime(680,now);osc.frequency.exponentialRampToValueAtTime(235,now+.36);gain.gain.setValueAtTime(.1,now);gain.gain.exponentialRampToValueAtTime(.001,now+.45);osc.connect(gain).connect(context.destination);osc.start();osc.stop(now+.46)}
+ }
+}
+function cycle(){clearInterval(timer);if(night&&playing)timer=setInterval(show,8000)}
+function mode(value){night=value;document.body.classList.toggle('night',night);get('day').setAttribute('aria-pressed',!night);get('night').setAttribute('aria-pressed',night);get('mode').textContent=night?'夜晚 · 万语同流':'白昼 · 寻水之源';get('guide').hidden=night;get('form').hidden=night;get('stage').hidden=!night;if(night)show(0);else voice?.pause();cycle()}
+get('day').onclick=()=>mode(false);get('night').onclick=()=>mode(true);
+get('next').onclick=()=>{show();cycle()};
+get('play').onclick=()=>{playing=!playing;get('play').textContent=playing?'暂停轮播':'继续轮播';get('play').setAttribute('aria-pressed',playing);cycle()};
+get('sound').onclick=async()=>{audible=!audible;get('sound').setAttribute('aria-pressed',audible);get('sound').textContent=audible?'关闭声音':'开启声音';if(!audible){voice?.pause();return}const AudioEngine=window.AudioContext||window.webkitAudioContext;if(AudioEngine){context??=new AudioEngine();await context.resume().catch(()=>{})}index--;show()};
+get('full').onclick=()=>{const scene=document.querySelector('.scene');if(document.fullscreenElement)document.exitFullscreen();else scene.requestFullscreen?.().catch(()=>{})};
+document.querySelector('.scene').addEventListener('pointerdown',e=>{if(e.target.closest('button,form'))return;const r=canvas.getBoundingClientRect();drop((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)});
+addEventListener('storage',e=>{if(e.key===key){try{entries=JSON.parse(e.newValue||'[]');renderQueue();if(night)show(0)}catch{}}});renderQueue();
+</script></html>
